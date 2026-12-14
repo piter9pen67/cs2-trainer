@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="/icon.svg" />
+    <title>REPLAY — Разбор матча CS2</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <svg xmlns="http://www.w3.org/2000/svg" class="symbols">
+      <defs>
+        <symbol id="arrow" viewBox="0 0 24 24">
+          <path d="M3 12h17m-7-7 7 7-7 7" />
+        </symbol>
+        <symbol id="user" viewBox="0 0 24 24">
+          <circle cx="12" cy="8" r="4" />
+          <path d="M4 21v-2a8 6 0 0 1 16 0v2" />
+        </symbol>
+        <symbol id="play" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="10" />
+          <path d="M10 8l6 4-6 4Z" fill="currentColor" />
+        </symbol>
+        <symbol id="clip" viewBox="0 0 32 32">
+          <rect x="3" y="9" width="26" height="20" rx="3" />
+          <path d="M7 4h18M13 15l7 4-7 4Z" />
+        </symbol>
+        <symbol id="target" viewBox="0 0 32 32">
+          <circle cx="16" cy="16" r="11" />
+          <circle cx="16" cy="16" r="3" />
+          <path d="M1 16h7m16 0h7M16 1v7m0 16v7" />
+        </symbol>
+        <symbol id="clock" viewBox="0 0 32 32">
+          <circle cx="16" cy="18" r="12" />
+          <path d="M16 18l5-6M12 2h8M16 2v4m9 3 3-3" />
+        </symbol>
+      </defs>
+    </svg>
+    <header>
+      <div class="wrap row">
+        <a href="/" class="logo"
+          ><svg viewBox="0 0 44 34">
+            <path
+              fill="currentColor"
+              stroke="none"
+              d="M10 1h13l10 16-20 16H0l20-16zm17 0h7l10 16-20 16h-7l20-16z"
+            /></svg
+          >REPLAY</a
+        >
+        <nav>
+          <a href="#how">Как это работает</a
+          ><button data-act="sample">Пример разбора</button
+          ><a href="#faq">Вопросы</a>
+        </nav>
+        <button class="outline" data-act="login">
+          <svg><use href="#user" /></svg><span id="account">Войти</span>
+        </button>
+      </div>
+    </header>
+    <main>
+      <section class="hero">
+        <div class="wrap">
+          <div class="tag"><i></i> ПЕРСОНАЛЬНЫЙ РАЗБОР CS2</div>
+          <h1>РАЗБОР МАТЧА<br /><em>С ТРЕНЕРОМ</em></h1>
+          <p>
+            Отправь запись матча и задай один вопрос. Тренер разберёт три
+            эпизода с голосовыми комментариями и даст упражнение на пять игр.
+          </p>
+          <div class="actions">
+            <button class="primary" data-act="new">
+              Заказать разбор <b>790 ₽</b
+              ><svg><use href="#arrow" /></svg></button
+            ><button class="watch" data-act="sample">
+              <svg><use href="#play" /></svg>Пример разбора
+            </button>
+          </div>
+        </div>
+      </section>
+      <div class="features">
+        <div class="wrap">
+          <div>
+            <svg><use href="#clip" /></svg>
+            <div><strong>3 клипа</strong>С голосом тренера</div>
+          </div>
+          <div>
+            <svg><use href="#target" /></svg>
+            <div><strong>1 упражнение</strong>На следующие 5 матчей</div>
+          </div>
+          <div>
+            <svg><use href="#clock" /></svg>
+            <div><strong>До 24 часов</strong>С момента оплаты</div>
+          </div>
+        </div>
+      </div>
+      <section id="how" class="wrap content">
+        <h2>Как это работает</h2>
+        <div class="steps">
+          <article>
+            <em>01 /</em>
+            <h3>Отправь запись</h3>
+            Загрузи видео одного матча от первого лица на Google Диск. Пришли
+            ссылку на папку и вопрос.
+          </article>
+          <article>
+            <em>02 /</em>
+            <h3>Подтверди заказ</h3>
+            Мы проверим запись и найдём свободного тренера. В тестовом режиме
+            деньги не списываются.
+          </article>
+          <article>
+            <em>03 /</em>
+            <h3>Посмотри разбор</h3>
+            Открой три клипа, попробуй упражнение в пяти матчах и поделись
+            результатом.
+          </article>
+        </div>
+      </section>
+      <section id="faq" class="wrap content">
+        <h2>Частые вопросы</h2>
+        <details>
+          <summary>Кто разбирает матч?</summary>
+          Тренер с уровнем 10 на FACEIT и опытом от 4 000 часов в
+          Counter-Strike. Перед допуском команда проверяет оба профиля.
+        </details>
+        <details>
+          <summary>Подойдёт ли демофайл?</summary>
+          Нужна видеозапись экрана от твоего лица. Создай отдельную папку на
+          Google Диске только для этого матча и разреши просмотр по ссылке.
+        </details>
+        <details>
+          <summary>Как работают оплата и возврат?</summary>
+          <div id="terms">
+            Сейчас оплата и возврат тестовые, без списаний. Разбор стоит 790 ₽.
+            Срок выдачи — 24 часа после оплаты. До выдачи можно отменить заказ с
+            полным возвратом. При задержке или нехватке эпизодов можно
+            согласовать ещё 24 часа или вернуть всю сумму. В течение 14 дней
+            после выдачи доступны бесплатное исправление или полный возврат при
+            несоответствии. Возврат тем же способом в течение 10 дней, в
+            тестовом режиме сразу.
+          </div>
+        </details>
+        <details>
+          <summary>Сколько хранятся материалы?</summary>
+          <div id="storage">
+            Скачай клипы из папки в течение 14 дней с последней выдачи. Затем
+            сайт удалит ссылки. При открытом обращении они сохраняются до его
+            закрытия. При отмене ссылки удаляются после возврата. Файлы на
+            Google Диске удаляют их владельцы.
+          </div>
+        </details>
+      </section>
+    </main>
+    <footer class="wrap row">
+      REPLAY © 2026 <button data-act="login">Личный кабинет ↗</button>
+    </footer>
+    <dialog>
+      <button aria-label="Закрыть" class="close" data-act="close">×</button>
+      <div id="view"></div>
+      <div id="error" role="alert"></div>
+    </dialog>
+  </body>
+</html>

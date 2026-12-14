@@ -1,0 +1,10 @@
+data/
+.env*
+node_modules/
+.git/
+output/
+.playwright-cli/
+.specify/
+.agents/
+specs/
+test/

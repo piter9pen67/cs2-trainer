@@ -1,0 +1,12 @@
+node_modules
+.git
+.env*
+data
+*.log
+coverage
+output
+.playwright-cli
+Dockerfile*
+.dockerignore
+.specify
+.agents

@@ -1,0 +1,16 @@
+node_modules/
+data/
+.env*
+*.log
+*.tmp
+*.swp
+dist/
+build/
+coverage/
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.playwright-cli/
+output/
+.railway/

@@ -1,0 +1,112 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { once } from "node:events";
+test("three separate sessions, revision, delivery, correction and refund", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "replay-"));
+  const port = 31000 + Math.floor(Math.random() * 9000);
+  const server = spawn(process.execPath, ["server.js"], {
+    windowsHide: true,
+    env: { ...process.env, PORT: port, DATA_DIR: dir, NODE_ENV: "test" },
+  });
+  t.after(async () => {
+    if (server.exitCode === null) {
+      server.kill();
+      await once(server, "exit");
+    }
+    rmSync(dir, { recursive: true, force: true });
+  });
+  await Promise.race([
+    once(server.stdout, "data"),
+    once(server, "exit").then(() => {
+      throw Error("Startup failed");
+    }),
+  ]);
+  function session() {
+    let cookie = "";
+    return async (path, body, status = 200) => {
+      const r = await fetch("http://127.0.0.1:" + port + "/api/" + path, {
+        method: body ? "POST" : "GET",
+        headers: { cookie, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (r.headers.has("set-cookie"))
+        cookie = r.headers.get("set-cookie").split(";")[0];
+      const result = await r.json();
+      assert.equal(r.status, status, result.error);
+      return result;
+    };
+  }
+  const player = session(),
+    team = session(),
+    coach = session(),
+    other = session();
+  for (const row of readFileSync(join(dir, "staff.txt"), "utf8")
+    .trim()
+    .split("\n")) {
+    const [email, password] = row.split(" ");
+    await (email.startsWith("team") ? team : coach)("login", {
+      email,
+      password,
+    });
+  }
+  for (const [i, s] of [player, other].entries())
+    await s("register", {
+      email: i + "@example.org",
+      password: "example-password",
+      role: "team",
+    });
+  const input = {
+    source: "https://drive.google.com/drive/folders/demo",
+    question: "Мой вопрос?",
+  };
+  await player("orders", input);
+  const { coaches, orders } = await team("me");
+  const path = "orders/" + orders[0].id;
+  const id = coaches[0].id;
+  await other(path, { action: "refund" }, 403);
+  assert.equal((await other("me")).orders.length, 0);
+  await team(path, { action: "reject", reason: "Запись закрыта" });
+  await player(path, { action: "edit", ...input });
+  const offer = { action: "offer", coach: id, checked: true };
+  await team(path, offer, 400);
+  await team("verify", {
+    id,
+    steam: "https://steamcommunity.com/id/test",
+    faceit: "https://faceit.com/en/players/test",
+    hours: 4100,
+    level: 10,
+  });
+  await team(path, offer);
+  assert.equal((await coach("me")).orders.length, 0);
+  await player(path, { action: "pay", accept: true });
+  assert.equal((await coach("me")).orders[0].source, input.source);
+  const release = {
+    action: "release",
+    folder: input.source + "2",
+    clip1: "a",
+    clip2: "b",
+    clip3: "c",
+    voice1: true,
+    voice2: true,
+    voice3: true,
+    confirmed: true,
+    step: "a",
+    situation: "b",
+    control: "c",
+  };
+  await coach(path, release);
+  await player(path, { action: "repair", reason: "Плохо слышно" });
+  await coach(path, release);
+  await player(path, {
+    action: "feedback",
+    count: 3,
+    answer: "a",
+    example: "b",
+  });
+  await player(path, { action: "refund", reason: "Нет доступа" });
+  assert.equal((await player("me")).orders[0].folder, undefined);
+});
