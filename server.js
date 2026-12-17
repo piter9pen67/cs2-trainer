@@ -32,6 +32,13 @@ async function add(email, password, role) {
     key,
   ).lastInsertRowid;
 }
+db.exec("CREATE TABLE IF NOT EXISTS recovery(uid INTEGER PRIMARY KEY, digest TEXT UNIQUE)");
+const digest = value => createHash("sha256").update(value).digest("hex");
+function issueCode(uid) {
+  const code = random().slice(0, 32);
+  sql("INSERT OR REPLACE INTO recovery VALUES (?,?)").run(uid, digest(code));
+  return code;
+}
 for (const role of ["team", "coach"]) {
   const email = role + "@replay.local";
   if (!sql("SELECT id FROM users WHERE email=?").get(email)) {
@@ -133,9 +140,30 @@ app.post(
         sameSite: "lax",
         maxAge: 7 * day,
       })
-      .json({ ok: true });
+      .json({ ok: true, code: req.path.endsWith("register") ? issueCode(id) : undefined });
   },
 );
+app.post("/api/reset", rateLimit({ windowMs: 600000, limit: 12, message: {error:"Повторите через 10 минут"} }), async (req,res) => {
+  const {email,code,password} = req.body;
+  check(typeof password === "string" && password.length >= 10 && password.length <= 128,"Пароль от 10 до 128 символов");
+  const token = digest(String(code).trim());
+  const user = sql("SELECT uid FROM recovery JOIN users ON uid=users.id WHERE digest=? AND email=?").get(token,String(email).trim().toLowerCase());
+  check(user,"Проверьте почту и резервный код");
+  const salt = random();
+  const key = await hash(password,salt);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    check(sql("DELETE FROM recovery WHERE digest=? AND uid=?").run(token,user.uid).changes,"Код уже использован");
+    sql("UPDATE users SET salt=?,hash=? WHERE id=?").run(salt,key,user.uid);
+    sql("DELETE FROM sessions WHERE uid=?").run(user.uid);
+    const nextCode = issueCode(user.uid);
+    db.exec("COMMIT");
+    res.json({code:nextCode});
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+});
 app.post("/api/logout", (req, res) => {
   sql("DELETE FROM sessions WHERE token=?").run(req.token);
   res.clearCookie("sid").json({});
@@ -148,6 +176,25 @@ app.use("/api", (req, res, next) => {
     return res.json(null);
   check(req.user, "Войдите в аккаунт", 401);
   next();
+});
+app.post("/api/code", rateLimit({windowMs:600000,limit:12,message:{error:"Повторите через 10 минут"}}), async (req,res) => {
+  const user = sql("SELECT salt,hash FROM users WHERE id=?").get(req.user.id);
+  const key = await hash(String(req.body.password),user.salt);
+  check(timingSafeEqual(key,user.hash) && sql("SELECT 1 FROM sessions WHERE token=?").get(req.token),"Проверьте пароль");
+  res.json({code:issueCode(req.user.id)});
+});
+app.post("/api/revoke", (req,res) => {
+  check(req.user.role === "team","Нет доступа",403);
+  const id = Number(req.body.id);
+  const list = orders();
+  check(sql("UPDATE users SET proof=NULL WHERE role='coach' AND id=?").run(id).changes,"Тренер не найден");
+  for (const o of list.filter(o => o.coach === id)) {
+    if (o.state === "offer") {
+      Object.assign(o,{state:"pending",coach:null,reason:"Подбираем другого тренера"});
+      save(o);
+    }
+  }
+  res.json({});
 });
 app.post("/api/verify", (req, res) => {
   check(req.user.role === "team", "Нет доступа", 403);
@@ -185,7 +232,7 @@ app.get("/api/me", (req, res) => {
         team ||
         (role === "player"
           ? o.owner === id
-          : o.coach === id && o.paid && o.source),
+          : req.user.proof && o.coach === id && o.paid && o.source),
     ),
   });
 });
@@ -208,6 +255,7 @@ app.post("/api/orders/:id", (req, res) => {
     sql(
       "SELECT id FROM users WHERE role='coach' AND proof IS NOT NULL AND id=?",
     ).get(id);
+  check(req.user.role !== "coach" || req.user.proof, "Допуск отозван",403);
   change(o, req.user, req.body, all, verified, Date.now());
   save(o);
   res.json({});

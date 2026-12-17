@@ -41,7 +41,14 @@ function clear(o) {
   for (const key of ["source", "folder", "clips", "exercise"]) delete o[key];
 }
 export function sweep(o, now) {
-  if (o.state === "offer" && now >= o.reserve) {
+  if (o.state === "repair") {
+    if (!o.repairDeadline) {
+      o.repairDeadline = now + day;
+      return true;
+    }
+    if (now < o.repairDeadline) return false;
+    o.state = "repairLate";
+  } else if (o.state === "offer" && now >= o.reserve) {
     Object.assign(o, {
       state: "pending",
       coach: null,
@@ -120,13 +127,19 @@ export function change(o, u, b, all, verified, now) {
       o.reason = text(b.reason);
       break;
     case "extend":
-      at(isPlayer, "blocked");
+      at(isPlayer, "blocked", "repairLate");
+      if (o.state === "repairLate") {
+        check(verified(o.coach) && !all.some(x => x !== o && x.coach === o.coach && ["paid","offer","blocked","repair"].includes(x.state)), "Тренер сейчас недоступен. Попробуйте позже или оформите возврат.");
+        o.repairDeadline = now + day;
+        o.state = "repair";
+        break;
+      }
       o.deadline = now + day;
       o.state = "paid";
       o.reason = "";
       break;
     case "refund":
-      at(isPlayer, "paid", "blocked", "delivered", "repair");
+      at(isPlayer, "paid", "blocked", "delivered", "repair", "repairLate");
       o.reason = o.until ? text(b.reason) : "Отмена до выдачи";
       o.refunded = now;
       o.state = "refunded";
@@ -135,11 +148,12 @@ export function change(o, u, b, all, verified, now) {
     case "repair":
       at(isPlayer, "delivered");
       o.state = "repair";
+      o.repairDeadline = now + day;
       o.reason = text(b.reason);
       break;
     case "release": {
       at(coach, "paid", "repair");
-      check(o.state === "repair" || now < o.deadline, "Срок истёк");
+      check(now < (o.state === "repair" ? o.repairDeadline : o.deadline), "Срок истёк");
       check(b.confirmed, "Подтвердите проверку трёх эпизодов");
       const url = folder(b.folder);
       check(
@@ -166,11 +180,19 @@ export function change(o, u, b, all, verified, now) {
         exercise,
         first: o.first || now,
         issued: now,
+        matches: 0,
+        feedback: null,
+        repairDeadline: null,
         until: now + 14 * day,
         reason: "",
       });
       break;
     }
+    case "match":
+      at(isPlayer, "delivered");
+      check(!o.feedback && (o.matches || 0) < 5, "Серия завершена");
+      o.matches = (o.matches || 0) + 1;
+      break;
     case "feedback":
       at(isPlayer, "delivered");
       check(/^[0-5]$/.test(b.count), "От 0 до 5 матчей");
