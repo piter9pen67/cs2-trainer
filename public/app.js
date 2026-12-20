@@ -410,9 +410,9 @@ function card(o) {
   if (s === "delivered" && player) {
     if (!o.feedback) {
       html +=
-        "<p>Сыграно матчей с упражнением · " +
+        '<p aria-live="polite">Сыграно матчей с упражнением · <span id="matches">' +
         (o.matches || 0) +
-        "/5</p>" +
+        "</span>/5</p>" +
         (o.matches === 5
           ? "<h3>Как прошло упражнение? Оставь отзыв</h3>"
           : act("match", "", "+ Отметить сыгранный матч"));
@@ -1002,7 +1002,17 @@ document.addEventListener("submit", async (e) => {
       page = 0;
       return go("order/" + result.id);
     }
+    if (action === "match" && selected === id) {
+      const order = data?.orders.find((o) => o.id === id);
+      if (order?.state === "delivered" && !order.feedback && order.matches < 5 && $("#matches")) {
+        $("#matches").textContent = order.matches;
+        return;
+      }
+    }
+    const position = window.scrollY;
     route();
+    if (selected === id && (action === "match" || action === "feedback"))
+      window.scrollTo(0, position);
   } catch (err) {
     const hint = document.createElement("p");
     hint.className = "invalid";
