@@ -1,6 +1,9 @@
 node_modules/
 data/
 .env*
+providers.env
+staff.txt
+reviews.db*
 *.log
 *.tmp
 *.swp

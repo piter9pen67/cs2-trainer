@@ -479,8 +479,13 @@ function notice(o) {
   return states[o.state];
 }
 function key(o) {
-  return "replay:" + data.user.id + ":" + o.id;
+  return "replay:seen:" + data.user.id + ":" + o.id;
 }
+// Earlier read receipts contained free-form rejection and refund reasons.
+try {
+  for (const k of Object.keys(localStorage))
+    if (/^replay:\d+:[a-f0-9-]{36}$/.test(k)) localStorage.removeItem(k);
+} catch {}
 function version(o) {
   return [
     notice(o),
@@ -488,7 +493,7 @@ function version(o) {
     o.offered,
     o.deadline,
     o.repairDeadline,
-    o.reason,
+    o.revised,
     o.feedback?.at,
   ].join("|");
 }

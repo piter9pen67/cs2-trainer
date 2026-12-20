@@ -76,6 +76,7 @@ export function change(o, u, b, all, verified, now) {
       at(team, "pending");
       o.state = "revise";
       o.reason = text(b.reason);
+      o.revised = now;
       break;
     case "edit":
       at(isPlayer, "revise");

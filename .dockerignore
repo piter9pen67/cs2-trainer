@@ -1,6 +1,9 @@
 node_modules
 .git
 .env*
+**/providers.env
+**/staff.txt
+**/reviews.db*
 data
 *.log
 coverage
