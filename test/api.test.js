@@ -83,8 +83,15 @@ test("P1: order, approval, delivery, correction, feedback and refund", async (t)
     assert.equal(own.state, "pending");
     assert.equal(own.question, input.question);
   });
-  await team(path, { action: "reject", reason: "Запись закрыта" });
-  await player(path, { action: "edit", ...input });
+  await t.test("Revision explains rejection and keeps payment closed", async () => {
+    await team(path, { action: "reject", reason: "Запись закрыта" });
+    const [order] = (await player("me")).orders;
+    assert.equal(order.state, "revise");
+    assert.equal(order.reason, "Запись закрыта");
+    await player(path, { action: "pay", accept: true }, 409);
+    await player(path, { action: "edit", ...input, source: input.source + "1" });
+    assert.equal((await team("me")).orders[0].state, "pending");
+  });
   const offer = { action: "offer", coach: id, checked: true };
   await team(path, offer, 400);
   await team("verify", {
@@ -94,10 +101,20 @@ test("P1: order, approval, delivery, correction, feedback and refund", async (t)
     hours: 4100,
     level: 10,
   });
-  await team(path, offer);
-  assert.equal((await coach("me")).orders.length, 0);
-  await player(path, { action: "pay", accept: true });
-  assert.equal((await coach("me")).orders[0].source, input.source);
+  await t.test("Only explicit consent starts the 24-hour review at 790 rubles", async () => {
+    await team(path, { ...offer, checked: "false" }, 400);
+    await team(path, offer);
+    await player(path, { action: "pay", accept: "false" }, 400);
+    assert.equal((await player("me")).orders[0].state, "offer");
+    assert.deepEqual((await coach("me")).orders, []);
+    await player(path, { action: "pay", accept: true });
+    const [order] = (await coach("me")).orders;
+    assert.equal(order.source, input.source + "1");
+    assert.equal(order.question, input.question);
+    assert.equal(order.price, 790);
+    assert.equal(order.deadline - order.paid, 24 * 60 * 60 * 1000);
+    assert.equal((await player("me")).orders[0].deadline, order.deadline);
+  });
   const release = {
     action: "release",
     folder: input.source + "2",
@@ -112,6 +129,23 @@ test("P1: order, approval, delivery, correction, feedback and refund", async (t)
     situation: "b",
     control: "c",
   };
+  await t.test("Incomplete or unconfirmed review stays private", async () => {
+    await player(path, release, 403);
+    await team(path, release, 403);
+    for (const invalid of [
+      { folder: input.source + "1?usp=sharing" },
+      { confirmed: "false" },
+      { voice1: "false" },
+      { voice2: false },
+      { voice3: null },
+      { clip3: " A " },
+      { control: "" },
+    ]) await coach(path, { ...release, ...invalid }, 400);
+    const [order] = (await player("me")).orders;
+    assert.equal(order.state, "paid");
+    assert.equal(order.folder, undefined);
+    assert.equal(order.exercise, undefined);
+  });
   await coach(path, release);
   await t.test("Player receives three clips and exercise, second player sees none", async () => {
     const order = (await player("me")).orders[0];
@@ -125,13 +159,22 @@ test("P1: order, approval, delivery, correction, feedback and refund", async (t)
   });
   await player(path, { action: "repair", reason: "Плохо слышно" });
   await coach(path, release);
-  await player(path, {
-    action: "feedback",
-    count: 3,
-    answer: "a",
-    example: "b",
+  await t.test("Player records five matches and the team receives feedback", async () => {
+    for (let i = 1; i <= 5; i++) {
+      await player(path, { action: "match" });
+      assert.equal((await player("me")).orders[0].matches, i);
+    }
+    await player(path, { action: "match" }, 400);
+    await player(path, {
+      action: "feedback",
+      count: 3,
+      answer: "Заранее называл момент выхода",
+      example: "В девятом раунде вышли вместе",
+    });
+    const [order] = (await team("me")).orders;
+    assert.equal(order.feedback.count, 3);
+    assert.equal(order.feedback.example, "В девятом раунде вышли вместе");
   });
-  assert.equal((await player("me")).orders[0].feedback.count, 3);
   await player(path, { action: "refund", reason: "Нет доступа" });
   assert.equal((await player("me")).orders[0].folder, undefined);
 });

@@ -970,6 +970,8 @@ document.addEventListener("submit", async (e) => {
     return;
   const submit = f.querySelector(".primary");
   const body = Object.fromEntries(new FormData(f));
+  for (const box of f.querySelectorAll('input[type="checkbox"]'))
+    body[box.name] = box.checked;
   f.setAttribute("aria-busy", "true");
   submit.disabled = true;
   try {

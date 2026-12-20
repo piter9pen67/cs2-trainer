@@ -85,7 +85,7 @@ export function change(o, u, b, all, verified, now) {
       at(team, "pending");
       const id = +b.coach;
       check(
-        b.checked && verified(id),
+        b.checked === true && verified(id),
         "Проверьте запись, вопрос и допуск тренера",
       );
       check(
@@ -109,7 +109,7 @@ export function change(o, u, b, all, verified, now) {
     case "pay":
       at(isPlayer, "offer");
       check(
-        b.accept && verified(o.coach) && now < o.reserve,
+        b.accept === true && verified(o.coach) && now < o.reserve,
         "Примите условия при действующем резерве",
       );
       Object.assign(o, {
@@ -154,7 +154,7 @@ export function change(o, u, b, all, verified, now) {
     case "release": {
       at(coach, "paid", "repair");
       check(now < (o.state === "repair" ? o.repairDeadline : o.deadline), "Срок истёк");
-      check(b.confirmed, "Подтвердите проверку трёх эпизодов");
+      check(b.confirmed === true, "Подтвердите проверку трёх эпизодов");
       const url = folder(b.folder);
       check(
         url.split("?")[0].split("/").pop() !==
@@ -163,7 +163,7 @@ export function change(o, u, b, all, verified, now) {
       );
       const clips = [1, 2, 3].map((i) => {
         check(
-          b["voice" + i],
+          b["voice" + i] === true,
           "Подтвердите голосовой комментарий к каждому эпизоду",
         );
         return text(b["clip" + i]);
