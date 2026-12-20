@@ -5,12 +5,12 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
-test("three separate sessions, revision, delivery, correction and refund", async (t) => {
+test("P1: order, approval, delivery, correction, feedback and refund", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "replay-"));
   const port = 31000 + Math.floor(Math.random() * 9000);
   const server = spawn(process.execPath, ["server.js"], {
     windowsHide: true,
-    env: { ...process.env, PORT: port, DATA_DIR: dir, NODE_ENV: "test" },
+    env: { PORT: port, DATA_DIR: dir, NODE_ENV: "test" },
   });
   t.after(async () => {
     if (server.exitCode === null) {
@@ -63,12 +63,26 @@ test("three separate sessions, revision, delivery, correction and refund", async
     source: "https://drive.google.com/drive/folders/demo",
     question: "Мой вопрос?",
   };
-  await player("orders", input);
+  await t.test("Guest cannot order (401)", async () => {
+    await session()("orders", input, 401);
+  });
+  const created = await player("orders", input);
   const { coaches, orders } = await team("me");
   const path = "orders/" + orders[0].id;
   const id = coaches[0].id;
-  await other(path, { action: "refund" }, 403);
-  assert.equal((await other("me")).orders.length, 0);
+  assert.equal(orders[0].id, created.id);
+  await t.test("Registration grants only player rights", async () => {
+    const me = await other("me");
+    assert.equal(me.user.role, "player");
+    assert.deepEqual(me.coaches, []);
+  });
+  await t.test("Second player cannot see or change first order (403)", async () => {
+    assert.deepEqual((await other("me")).orders, []);
+    await other(path, { action: "refund" }, 403);
+    const own = (await player("me")).orders[0];
+    assert.equal(own.state, "pending");
+    assert.equal(own.question, input.question);
+  });
   await team(path, { action: "reject", reason: "Запись закрыта" });
   await player(path, { action: "edit", ...input });
   const offer = { action: "offer", coach: id, checked: true };
@@ -99,6 +113,16 @@ test("three separate sessions, revision, delivery, correction and refund", async
     control: "c",
   };
   await coach(path, release);
+  await t.test("Player receives three clips and exercise, second player sees none", async () => {
+    const order = (await player("me")).orders[0];
+    assert.equal(order.state, "delivered");
+    assert.deepEqual(order.clips, ["a", "b", "c"]);
+    assert.deepEqual(order.exercise, ["a", "b", "c"]);
+    assert.equal(order.folder, release.folder);
+    assert.deepEqual((await other("me")).orders, []);
+    await other(path, {action: "refund", reason: "Нет доступа"}, 403);
+    assert.equal((await player("me")).orders[0].state, "delivered");
+  });
   await player(path, { action: "repair", reason: "Плохо слышно" });
   await coach(path, release);
   await player(path, {
@@ -107,6 +131,7 @@ test("three separate sessions, revision, delivery, correction and refund", async
     answer: "a",
     example: "b",
   });
+  assert.equal((await player("me")).orders[0].feedback.count, 3);
   await player(path, { action: "refund", reason: "Нет доступа" });
   assert.equal((await player("me")).orders[0].folder, undefined);
 });
