@@ -10,7 +10,7 @@ test("P1: order, approval, delivery, correction, feedback and refund", async (t)
   const port = 31000 + Math.floor(Math.random() * 9000);
   const server = spawn(process.execPath, ["server.js"], {
     windowsHide: true,
-    env: { PORT: port, DATA_DIR: dir, NODE_ENV: "test" },
+    env: { YANDEX_METRIKA_ID: "123456789", PORT: port, DATA_DIR: dir, NODE_ENV: "test" },
   });
   t.after(async () => {
     if (server.exitCode === null) {
@@ -26,19 +26,25 @@ test("P1: order, approval, delivery, correction, feedback and refund", async (t)
     }),
   ]);
   function session() {
-    let cookie = "";
-    return async (path, body, status = 200) => {
+    const cookies = new Map();
+    const request = async (path, body, status = 200) => {
       const r = await fetch("http://127.0.0.1:" + port + "/api/" + path, {
         method: body ? "POST" : "GET",
-        headers: { cookie, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        headers: { cookie: [...cookies].map(([k,v])=>k+"="+v).join("; "), "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined,
       });
-      if (r.headers.has("set-cookie"))
-        cookie = r.headers.get("set-cookie").split(";")[0];
+      for (const header of r.headers.getSetCookie()) {
+        const [key,value]=header.split(";")[0].split("=");
+        if(value) cookies.set(key,value); else cookies.delete(key);
+      }
       const result = await r.json();
       assert.equal(r.status, status, result.error);
+      const goal = r.headers.get("X-Replay-Goal") || result?.goal;
+      if (goal) request.goals.push(goal);
       return result;
     };
+    request.goals = [];
+    return request;
   }
   const player = session(),
     team = session(),
@@ -53,6 +59,13 @@ test("P1: order, approval, delivery, correction, feedback and refund", async (t)
       password,
     });
   }
+  await player("analytics/consent", {choice:"yes",source:"test"},409);
+  const {counter}=await player("analytics/consent");
+  assert.equal(counter,123456789);
+  await player("analytics/consent", {choice:"yes",source:"test",counter});
+  await other("analytics/consent", {choice:"no",source:"test"});
+  for(const subject of [player,other]) for(const event of ["pageview","pageview","cta_click"])
+    await subject("analytics/event",{event,question:"should never be recorded"});
   for (const [i, s] of [player, other].entries())
     await s("register", {
       email: i + "@example.org",
@@ -67,6 +80,8 @@ test("P1: order, approval, delivery, correction, feedback and refund", async (t)
     await session()("orders", input, 401);
   });
   const created = await player("orders", input);
+  assert.deepEqual(player.goals,["cta_click","signup"]);
+  assert.deepEqual(other.goals,[]);
   const { coaches, orders } = await team("me");
   const path = "orders/" + orders[0].id;
   const id = coaches[0].id;
@@ -174,6 +189,22 @@ test("P1: order, approval, delivery, correction, feedback and refund", async (t)
     const [order] = (await team("me")).orders;
     assert.equal(order.feedback.count, 3);
     assert.equal(order.feedback.example, "В девятом раунде вышли вместе");
+  });
+  await t.test("Opt-in analytics counts six events once and protects the team report", async () => {
+    await session()("analytics/summary",null,401);
+    await player("analytics/summary",null,403);
+    await coach("analytics/summary",null,403);
+    await player("analytics/event",{event:"activation"},400);
+    await player("analytics/consent",{choice:"no"});
+    await player("analytics/event",{event:"pageview"});
+    const result=await team("analytics/summary");
+    assert.equal(result.daily.length,1);
+    const {day, ...row}=result.daily[0];
+    assert.deepEqual(row,{source:"test",visits:1,cta:1,signups:1,orders:1,activations:1,sessions:1});
+    assert.deepEqual(player.goals,["cta_click","signup","activation"]);
+    assert.deepEqual(other.goals,[]);
+    assert.deepEqual(result.cohort,{signups:0,activated:0});
+    assert.ok(!JSON.stringify(result).includes("should never be recorded"));
   });
   await player(path, { action: "refund", reason: "Нет доступа" });
   assert.equal((await player("me")).orders[0].folder, undefined);

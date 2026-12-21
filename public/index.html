@@ -6,6 +6,8 @@
     <link rel="icon" href="/icon.svg" />
     <title>REPLAY — Разбор матча CS2</title>
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/analytics.css">
+    <script defer src="/analytics.js"></script>
     <script defer src="/app.js"></script>
   </head>
   <body>
@@ -99,7 +101,7 @@
               Заказать разбор <b>790 ₽</b
               ><svg><use href="#arrow" /></svg></button
             ><button class="watch" data-act="sample">
-              <svg><use href="#play" /></svg>Пример разбора
+              <svg><use href="#play" /></svg>Пример на Mirage
             </button>
           </div>
           <small class="test-note"
@@ -183,7 +185,16 @@
     </main>
     <footer class="wrap row">
       REPLAY © 2026 <button data-act="login">Личный кабинет ↗</button>
+      <button id="analytics-settings" type="button">Настройки аналитики</button>
     </footer>
+    <aside id="analytics-consent" class="analytics-consent" hidden aria-label="Согласие на аналитику">
+      <strong>Разрешить аналитику Replay?</strong>
+      <p>Посчитаем визиты и шаги в продукте. В отчёт не попадают почта, пароль, текст вопросов и ссылки на демки. События остаются на сервере Replay до 30 дней. Можно отказаться — сайт продолжит работать.</p>
+      <p id="ym-disclosure" hidden>Если разрешишь, подключим и Яндекс Метрику. Она использует cookie, получает данные о браузере, визите, нажатии кнопки заказа, регистрации и первом разборе. Вебвизор выключен. Отозвать согласие можно в настройках аналитики внизу главной.</p>
+      <button type="button" data-choice="yes">Разрешить</button>
+      <button type="button" data-choice="no">Не сейчас</button>
+      <p role="status"></p>
+    </aside>
     <dialog>
       <button aria-label="Закрыть" class="close" data-act="close">×</button>
       <div id="view"></div>

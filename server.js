@@ -1,3 +1,4 @@
+import { analytics } from "./analytics.js";
 import * as oidc from "openid-client";
 import { existsSync } from "node:fs";
 import express from "express";
@@ -17,6 +18,9 @@ const db = new DatabaseSync(dir + "/reviews.db");
 db.exec(
   "PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE,role TEXT,salt TEXT,hash BLOB,proof TEXT); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,uid INTEGER,expires INTEGER); CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,body TEXT)",
 );
+const counter = /^[1-9]\d{0,11}$/.test(process.env.YANDEX_METRIKA_ID || "")
+  ? Number(process.env.YANDEX_METRIKA_ID) : null;
+const metrics = analytics(db, prod, counter);
 const sql = (s) => db.prepare(s),
   random = () => randomBytes(32).toString("hex");
 const hash = (p, s) =>
@@ -65,6 +69,10 @@ app.use((req, res, next) => {
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
   });
+  if (counter && req.path === "/metrika.html") {
+    res.set("Content-Security-Policy",
+      "default-src 'none'; script-src 'self' https://mc.yandex.ru; connect-src https://mc.yandex.ru https://mc.yandex.com https://*.mc.yandex.ru; img-src https://mc.yandex.ru https://mc.yandex.com; frame-ancestors 'self'; base-uri 'none'; form-action 'none'");
+  }
   next();
 });
 app.get("/health", (req, res) => res.send("ok"));
@@ -111,6 +119,7 @@ app.use("/api", express.json({ limit: "16kb" }), (req, res, next) => {
 db.exec(`CREATE TABLE IF NOT EXISTS identities(
  provider TEXT NOT NULL, subject TEXT NOT NULL, uid INTEGER NOT NULL,
  profile TEXT NOT NULL, PRIMARY KEY(provider,subject), UNIQUE(uid,provider))`);
+metrics.publicRoutes(app);
 const pendingLogins = new Map();
 const faceitReady = Boolean(
   process.env.FACEIT_CLIENT_ID && process.env.FACEIT_CLIENT_SECRET,
@@ -371,7 +380,7 @@ function saveIdentity(provider, profile, uid) {
       "INSERT INTO identities VALUES(?,?,?,?) ON CONFLICT(provider,subject) DO UPDATE SET profile=excluded.profile",
     ).run(provider, profile.subject, id, JSON.stringify(profile));
     db.exec("COMMIT");
-    return id;
+    return {id,created:!uid && !existing};
   } catch (e) {
     db.exec("ROLLBACK");
     throw e;
@@ -409,7 +418,9 @@ app.get("/api/auth/:provider/callback", async (req, res) => {
       flow.provider === "steam" ? steamIdentity : faceitIdentity
     )(url, flow);
     if (currentSession(req) !== flow.uid) return fail("expired");
-    const id = saveIdentity(flow.provider, profile, flow.uid);
+    const {id,created} = saveIdentity(flow.provider, profile, flow.uid);
+    if (created && metrics.player(req,id,"signup") && counter)
+      res.cookie("replay_signup",String(id),{httpOnly:true,secure:prod,sameSite:"lax",maxAge:60000});
     if (!flow.uid) session(res, id);
     res.redirect(
       "/#" + (flow.uid ? "settings" : flow.order ? "new" : "orders"),
@@ -448,6 +459,8 @@ app.post(
       id = u.id;
     }
     session(res, id);
+    if (req.path.endsWith("register") && metrics.player(req,id,"signup") && counter)
+      res.set("X-Replay-Goal","signup");
     res.json({
       ok: true,
       code: req.path.endsWith("register") ? issueCode(id) : undefined,
@@ -633,6 +646,10 @@ app.post("/api/verify", async (req, res) => {
   );
   res.json({});
 });
+app.get("/api/analytics/summary", (req,res) => {
+  check(req.user.role === "team", "Только для команды", 403);
+  res.json(metrics.totals());
+});
 app.get("/api/me", (req, res) => {
   const { id, role } = req.user,
     team = role === "team";
@@ -641,6 +658,16 @@ app.get("/api/me", (req, res) => {
       .all()
       .map((c) => [c.id, coachProfile(c.proof)]),
   );
+  const visible = orders().filter((o) => team || (role === "player" ? o.owner === id : req.user.proof && o.coach === id && o.paid && o.source));
+  if (role === "player") {
+    metrics.player(req, id, "session_start");
+    if (counter && req.headers.cookie?.match(/(?:^|; *)replay_signup=(\d+)/)?.[1] === String(id)) {
+      res.clearCookie("replay_signup");
+      res.set("X-Replay-Goal","signup");
+    }
+    if (visible.some((o) => o.state === "delivered") && metrics.player(req,id,"activation") && counter)
+      res.set("X-Replay-Goal","activation");
+  }
   res.json({
     user: req.user,
     identities: sql("SELECT provider,profile FROM identities WHERE uid=?")
@@ -650,15 +677,7 @@ app.get("/api/me", (req, res) => {
     coaches: team
       ? sql("SELECT id,email,proof FROM users WHERE role='coach'").all()
       : [],
-    orders: orders()
-      .filter(
-        (o) =>
-          team ||
-          (role === "player"
-            ? o.owner === id
-            : req.user.proof && o.coach === id && o.paid && o.source),
-      )
-      .map((o) => ({ ...o, trainer: profiles.get(o.coach) })),
+    orders: visible.map((o) => ({ ...o, trainer: profiles.get(o.coach) })),
   });
 });
 app.post("/api/orders", (req, res) => {
@@ -670,6 +689,7 @@ app.post("/api/orders", (req, res) => {
   );
   const order = create(req.user.id, req.body);
   save(order);
+  metrics.player(req, req.user.id, "order_created", order.id);
   res.json({ id: order.id });
 });
 // All reads and writes in a transition run synchronously on one Node instance.

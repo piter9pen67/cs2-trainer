@@ -87,6 +87,8 @@ async function api(path, body) {
   const j = await r.json();
   if (r.status === 401 && path === "me") return null;
   if (!r.ok) throw Error(j.error || "Повторите попытку");
+  const goal = r.headers.get("X-Replay-Goal");
+  if (goal) document.dispatchEvent(new CustomEvent("replay:goal", {detail:goal}));
   return j;
 }
 async function refresh() {

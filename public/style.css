@@ -143,7 +143,7 @@ nav {
   width: min(68%, 1100px);
   background:
     linear-gradient(90deg, #0b0b0c, transparent 42%),
-    url(hero.png) center 23% / cover;
+    url(hero.webp) center 23% / cover;
   z-index: -1;
 }
 .hero .wrap {
@@ -447,7 +447,7 @@ dialog .primary {
     height: 93vw;
     background:
       linear-gradient(0deg, #0b0b0c 1%, transparent 55%),
-      url(hero.png) 60% top/cover;
+      url(hero.webp) 60% top/cover;
   }
   .tag {
     background: #0b0b0cd9;
