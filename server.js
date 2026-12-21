@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { randomBytes, createHash, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { mkdirSync, appendFileSync } from "node:fs";
-import { create, change, sweep, check, day } from "./rules.js";
+import { create, change, sweep, schedule, occupiedCoaches, check, day } from "./rules.js";
 
 const dir = process.env.DATA_DIR || "data",
   prod = process.env.NODE_ENV === "production";
@@ -76,14 +76,22 @@ app.use(
 );
 const save = (o) =>
   sql("INSERT OR REPLACE INTO orders VALUES(?,?)").run(o.id, JSON.stringify(o));
-function orders() {
-  return sql("SELECT body FROM orders ORDER BY rowid DESC")
+function verifiedCoaches() {
+  return new Set(
+    sql("SELECT id FROM users WHERE role='coach' AND proof IS NOT NULL")
+      .all()
+      .map((c) => c.id),
+  );
+}
+function orders(verified = verifiedCoaches()) {
+  const now = Date.now();
+  const all = sql("SELECT body FROM orders ORDER BY rowid DESC")
     .all()
-    .map(({ body }) => {
-      const o = JSON.parse(body);
-      if (sweep(o, Date.now())) save(o);
-      return o;
-    });
+    .map(({ body }) => JSON.parse(body));
+  const changed = new Set(all.filter((o) => sweep(o, now)));
+  for (const o of schedule(all, (id) => verified.has(id))) changed.add(o);
+  for (const o of changed) save(o);
+  return all;
 }
 function clean() {
   for (const [state, flow] of pendingLogins)
@@ -541,22 +549,12 @@ app.post(
 app.post("/api/revoke", (req, res) => {
   check(req.user.role === "team", "Нет доступа", 403);
   const id = Number(req.body.id);
-  const list = orders();
   check(
     sql("UPDATE users SET proof=NULL WHERE role='coach' AND id=?").run(id)
       .changes,
     "Тренер не найден",
   );
-  for (const o of list.filter((o) => o.coach === id)) {
-    if (o.state === "offer") {
-      Object.assign(o, {
-        state: "pending",
-        coach: null,
-        reason: "Подбираем другого тренера",
-      });
-      save(o);
-    }
-  }
+  orders();
   res.json({});
 });
 function coachProfile(proof) {
@@ -641,6 +639,8 @@ app.get("/api/me", (req, res) => {
       .all()
       .map((c) => [c.id, coachProfile(c.proof)]),
   );
+  const all = orders(profiles);
+  const busy = occupiedCoaches(all);
   res.json({
     user: req.user,
     identities: sql("SELECT provider,profile FROM identities WHERE uid=?")
@@ -648,9 +648,11 @@ app.get("/api/me", (req, res) => {
       .map((row) => ({ provider: row.provider, ...JSON.parse(row.profile) })),
     faceitEnabled: Boolean(process.env.FACEIT_API_KEY),
     coaches: team
-      ? sql("SELECT id,email,proof FROM users WHERE role='coach'").all()
+      ? sql("SELECT id,email,proof FROM users WHERE role='coach'")
+          .all()
+          .map((c) => ({ ...c, busy: busy.has(c.id) }))
       : [],
-    orders: orders()
+    orders: all
       .filter(
         (o) =>
           team ||
@@ -658,7 +660,13 @@ app.get("/api/me", (req, res) => {
             ? o.owner === id
             : req.user.proof && o.coach === id && o.paid && o.source),
       )
-      .map((o) => ({ ...o, trainer: profiles.get(o.coach) })),
+      .map((o) => ({
+        ...o,
+        trainer: profiles.get(o.coach),
+        canExtend: ["blocked", "repairLate"].includes(o.state)
+          ? profiles.has(o.coach) && !busy.has(o.coach)
+          : undefined,
+      })),
   });
 });
 app.post("/api/orders", (req, res) => {
@@ -674,15 +682,12 @@ app.post("/api/orders", (req, res) => {
 });
 // All reads and writes in a transition run synchronously on one Node instance.
 app.post("/api/orders/:id", (req, res) => {
-  const all = orders(),
+  const verified = verifiedCoaches();
+  const all = orders(verified),
     o = all.find((x) => x.id === req.params.id);
   check(o, "Заказ не найден", 404);
-  const verified = (id) =>
-    sql(
-      "SELECT id FROM users WHERE role='coach' AND proof IS NOT NULL AND id=?",
-    ).get(id);
   check(req.user.role !== "coach" || req.user.proof, "Допуск отозван", 403);
-  change(o, req.user, req.body, all, verified, Date.now());
+  change(o, req.user, req.body, all, (id) => verified.has(id), Date.now());
   save(o);
   res.json({});
 });

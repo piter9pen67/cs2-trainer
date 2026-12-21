@@ -68,6 +68,8 @@ const states = {
   paid: "В работе",
   blocked: "Нужно решение",
   repair: "На исправлении",
+  repairQueued: "В очереди на исправление",
+  cancelled: "Заявка отменена",
   repairLate: "Срок исправления истёк",
   delivered: "Разбор готов",
   refunded: "790 ₽ возвращены • тест",
@@ -301,12 +303,14 @@ function card(o) {
   if (o.paid)
     html += "<small>Тестовая оплата 790 ₽ · " + time(o.paid) + "</small>";
   if (s === "paid") html += "<p>Выдача до " + time(o.deadline) + "</p>";
-  if (s === "repair")
+  if (s === "repairQueued")
+    html += "<p>Исправление начнётся, когда тренер станет доступен. Срок уже идёт.</p>";
+  if (["repair", "repairQueued"].includes(s))
     html += "<p>Исправить до " + time(o.repairDeadline) + "</p>";
-  if (s === "repairLate" && player)
-    html +=
-      "<p>Выбери возврат или продли исправление на сутки.</p>" +
-      act("extend", "", "Дать ещё 24 часа");
+  if (["repairLate", "blocked"].includes(s) && player)
+    html += o.canExtend
+      ? act("extend", "", "Дать ещё 24 часа")
+      : "<p>Тренер недоступен. Можно подождать или оформить возврат.</p>";
   if (o.folder)
     html +=
       "<h3>Три клипа с голосом</h3>" +
@@ -325,20 +329,12 @@ function card(o) {
         )
         .join("") +
       "<small>" +
-      (["repair", "repairLate"].includes(s)
+      (["repair", "repairQueued", "repairLate"].includes(s)
         ? "Хранение продлено до закрытия обращения"
         : "Скачать до " + time(o.until)) +
       "</small>";
   if (s === "pending" && role === "team") {
-    const available = data.coaches.filter(
-      (c) =>
-        c.proof &&
-        !data.orders.some(
-          (x) =>
-            x.coach === c.id &&
-            ["offer", "paid", "blocked", "repair"].includes(x.state),
-        ),
-    );
+    const available = data.coaches.filter((c) => c.proof && !c.busy);
     html += available.length
       ? act(
           "offer",
@@ -378,8 +374,8 @@ function card(o) {
         tick("accept", "Принимаю условия тестового заказа"),
         "Оплатить 790 ₽ без списания",
       );
-  if (s === "blocked" && player)
-    html += act("extend", "", "Согласиться ещё на 24 часа");
+  if (["pending", "revise", "offer"].includes(s) && player)
+    html += act("cancel", "", "Отменить заявку");
   if (["paid", "blocked"].includes(s) && player)
     html += act("refund", "", "Отменить и вернуть 790 ₽");
   if (s === "paid" && !player)
@@ -387,6 +383,8 @@ function card(o) {
       "<details><summary>Не хватает эпизодов</summary>" +
       act("block", field("reason", "Причина"), "Сообщить игроку") +
       "</details>";
+  if (s === "repair" && coach)
+    html += "<p>Если заменили клип в той же папке, дайте ему новое имя и укажите его ниже.</p>";
   if (["paid", "repair"].includes(s) && coach)
     html += act(
       "release",
@@ -418,17 +416,14 @@ function card(o) {
         (o.matches === 5
           ? "<h3>Как прошло упражнение? Оставь отзыв</h3>"
           : act("match", "", "+ Отметить сыгранный матч"));
-      html +=
-        (o.matches === 5 ? "<details open>" : "<details>") +
-        "<summary>Отзыв после пяти матчей</summary>" +
-        act(
+      if (o.matches === 5)
+        html += act(
           "feedback",
           field("answer", "Что и когда ты пробовал?") +
             field("count", "В скольких матчах из пяти получилось?", "number") +
             field("example", "Опиши один эпизод"),
           "Отправить отзыв",
-        ) +
-        "</details>";
+        );
     }
     html +=
       "<details><summary>Есть проблема с разбором</summary>" +
@@ -439,7 +434,7 @@ function card(o) {
       ) +
       "</details>";
   }
-  if (["delivered", "repair", "repairLate"].includes(s) && player)
+  if (["delivered", "repair", "repairQueued", "repairLate"].includes(s) && player)
     html +=
       "<details><summary>Оформить возврат</summary>" +
       act("refund", field("reason", "Причина возврата"), "Вернуть 790 ₽") +
@@ -477,7 +472,7 @@ function notice(o) {
   )
     return o.matches === 5
       ? "Серия завершена. Оставь отзыв"
-      : "Уже сыграл пять матчей? Поделись результатом";
+      : "Отметь сыгранные матчи. После пятого откроется отзыв";
   return states[o.state];
 }
 function key(o) {
@@ -539,6 +534,7 @@ function progress(o) {
     blocked: 3,
     delivered: 4,
     repair: 3,
+    repairQueued: 3,
     repairLate: 3,
     expired: 4,
   }[o.state];
@@ -559,6 +555,7 @@ function due(o) {
     offer: ["Резерв до", o.reserve],
     paid: ["Выдача до", o.deadline],
     repair: ["Исправление до", o.repairDeadline],
+    repairQueued: ["Исправление до", o.repairDeadline],
     delivered: ["Скачать до", o.until],
   }[o.state];
   return info ? info[0] + " " + time(info[1]) : "Создан " + time(o.created);
@@ -965,6 +962,8 @@ document.addEventListener("submit", async (e) => {
   }
   const invalid = f.querySelector("[aria-invalid=true]");
   if (invalid) return invalid.focus();
+  if (action === "cancel" && !confirm("Отменить заявку? Ссылка на запись будет удалена."))
+    return;
   if (
     action === "refund" &&
     !confirm("Оформить тестовый возврат? Ссылки будут удалены.")
@@ -972,7 +971,7 @@ document.addEventListener("submit", async (e) => {
     return;
   if (
     action === "revoke" &&
-    !confirm("Закрыть доступ тренеру и снять неоплаченные резервы?")
+    !confirm("Отозвать допуск тренера? Резервы снимутся, работа по оплаченным заказам приостановится.")
   )
     return;
   const submit = f.querySelector(".primary");
@@ -983,7 +982,7 @@ document.addEventListener("submit", async (e) => {
   submit.disabled = true;
   try {
     const result = await api(id ? "orders/" + id : action, { ...body, action });
-    if (["orders", "edit"].includes(action)) {
+    if (["orders", "edit", "cancel"].includes(action)) {
       try {
         sessionStorage.removeItem(draftKey(id));
       } catch {}
@@ -1041,6 +1040,9 @@ async function poll() {
     if (
       !after ||
       before?.state !== after.state ||
+      before?.matches !== after.matches ||
+      before?.feedback?.at !== after.feedback?.at ||
+      before?.canExtend !== after.canExtend ||
       before?.trainer?.nickname !== after.trainer?.nickname
     )
       route();

@@ -157,8 +157,26 @@ test("P1: order, approval, delivery, correction, feedback and refund", async (t)
     await other(path, {action: "refund", reason: "Нет доступа"}, 403);
     assert.equal((await player("me")).orders[0].state, "delivered");
   });
-  await player(path, { action: "repair", reason: "Плохо слышно" });
-  await coach(path, release);
+  await t.test("An occupied coach gets the repair after the next reservation is cancelled", async () => {
+    const next = "orders/" + (await other("orders", input)).id;
+    await team(next, offer);
+    await player(path, { action: "repair", reason: "Плохо слышно" });
+    const [queued] = (await player("me")).orders;
+    assert.equal(queued.state, "repairQueued");
+    assert.equal((await team("me")).coaches[0].busy, true);
+    await coach(path, release, 409);
+    await player(next, { action: "cancel" }, 403);
+    await other(next, { action: "cancel" });
+    const [cancelled] = (await other("me")).orders;
+    assert.equal(cancelled.state, "cancelled");
+    assert.equal(cancelled.source, undefined);
+    await other(next, { action: "pay", accept: true }, 409);
+    const [active] = (await coach("me")).orders;
+    assert.equal(active.state, "repair");
+    assert.equal(active.repairDeadline, queued.repairDeadline);
+    await coach(path, release, 400);
+    await coach(path, { ...release, clip2: "new-audio.mp4" });
+  });
   await t.test("Player records five matches and the team receives feedback", async () => {
     for (let i = 1; i <= 5; i++) {
       await player(path, { action: "match" });
@@ -171,10 +189,30 @@ test("P1: order, approval, delivery, correction, feedback and refund", async (t)
       answer: "Заранее называл момент выхода",
       example: "В девятом раунде вышли вместе",
     });
-    const [order] = (await team("me")).orders;
+    const order = (await team("me")).orders.find((o) => o.id === created.id);
     assert.equal(order.feedback.count, 3);
     assert.equal(order.feedback.example, "В девятом раунде вышли вместе");
   });
   await player(path, { action: "refund", reason: "Нет доступа" });
   assert.equal((await player("me")).orders[0].folder, undefined);
+  await t.test("Revocation blocks further work and still permits a refund", async () => {
+    const next = "orders/" + (await player("orders", input)).id;
+    await team(next, offer);
+    await player(next, { action: "pay", accept: true });
+    await team("revoke", { id });
+    assert.equal((await player("me")).orders[0].state, "blocked");
+    assert.equal((await player("me")).orders[0].canExtend, false);
+    await coach(next, release, 403);
+    await player(next, { action: "extend" }, 409);
+    await player(next, { action: "refund" });
+    assert.equal((await player("me")).orders[0].state, "refunded");
+  });
+  await t.test("Cancelling one of ten active requests frees one slot", async () => {
+    let order;
+    for (let i = 0; i < 10; i++) order = await other("orders", input);
+    await other("orders", input, 409);
+    await other("orders/" + order.id, { action: "cancel" });
+    await other("orders", input);
+    await other("orders", input, 409);
+  });
 });

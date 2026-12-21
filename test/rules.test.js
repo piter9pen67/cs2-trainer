@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { create, change, sweep, day } from "../rules.js";
+import { create, change, sweep, schedule, day } from "../rules.js";
 const source = "https://drive.google.com/drive/folders/input",
   question = "Почему теряю темп?";
 const team = { role: "team" },
@@ -53,7 +53,8 @@ test("folder and privacy", () => {
   go(p, "extend", {}, issued - 1000);
   assert.equal(o.state, "repair");
   assert.equal(o.repairDeadline, issued - 1000 + day);
-  go(c, "release", result, issued);
+  assert.throws(() => go(c, "release", result, issued), /измен/i);
+  go(c, "release", { ...result, clip1: "fixed.mp4" }, issued);
   assert.equal(o.until, issued + 14 * day);
   sweep(o, o.until - 1);
   assert.ok(o.source && o.folder);
@@ -71,4 +72,87 @@ test("deadline and refund", () => {
   go(p, "refund");
   assert.throws(() => go(c, "release", result));
   assert.equal(o.source, undefined);
+});
+
+test("A blocked order frees its coach and needs a new availability check", () => {
+  const { o, go } = setup();
+  const now = 100 + 31 * day;
+  sweep(o, now);
+  const next = create(p.id, { source, question });
+  const all = [o, next];
+  const offer = { action: "offer", coach: c.id, checked: true };
+  change(next, team, offer, all, () => true, now);
+  const extend = (verified) => change(o, p, { action: "extend" }, all, verified, now);
+  assert.throws(() => extend(() => true), { status: 409 });
+  change(next, p, { action: "cancel" }, all, () => true, now);
+  assert.throws(() => extend(() => false), { status: 409 });
+  assert.equal(o.state, "blocked");
+  extend(() => true);
+  assert.equal(o.original, 100 + day);
+  assert.equal(o.deadline, now + day);
+  assert.throws(() => go(p, "cancel"));
+});
+
+test("A repair retains progress and cannot erase or replace a submitted review", () => {
+  const { o, go } = setup();
+  go(c, "release", result);
+  const feedback = { count: 4, answer: "Вышел", example: "Раунд 3" };
+  assert.throws(() => go(p, "feedback", feedback));
+  for (let i = 0; i < 3; i++) go(p, "match");
+  go(p, "repair", { reason: "Нет звука" });
+  assert.throws(() => go(c, "release", {
+    ...result, folder: result.folder + "?usp=sharing", clip1: " A ",
+  }));
+  go(c, "release", { ...result, clip1: "fixed" });
+  assert.equal(o.matches, 3);
+  go(p, "match");
+  assert.throws(() => go(p, "feedback", feedback));
+  go(p, "match");
+  go(p, "feedback", feedback);
+  const saved = structuredClone(o.feedback);
+  go(p, "repair", { reason: "Уточнить упражнение" });
+  go(c, "release", { ...result, clip1: "fixed", step: "Новый шаг" });
+  assert.equal(o.matches, 5);
+  assert.throws(() => go(p, "feedback", { ...feedback, count: 0 }));
+  assert.deepEqual(o.feedback, saved);
+});
+
+test("Existing conflicts queue by deadline and expire without a silent extension", () => {
+  const { o: active } = setup();
+  const earlier = { ...active, id: "a", state: "repair", repairDeadline: 200 };
+  const later = { ...earlier, id: "b", repairDeadline: 300 };
+  const all = [later, earlier, active];
+  const run = () => schedule(all, () => true);
+  assert.equal(run().length, 2);
+  assert.equal(earlier.state, "repairQueued");
+  assert.equal(later.state, "repairQueued");
+  assert.deepEqual(run(), []);
+  active.state = "delivered";
+  assert.deepEqual(run(), [earlier]);
+  assert.equal(earlier.state, "repair");
+  schedule(all, () => false);
+  assert.equal(earlier.state, "repairQueued");
+  change(earlier, p, { action: "refund", reason: "Срок" }, all, () => false, 180);
+  assert.equal(earlier.state, "refunded");
+  assert.equal(earlier.source, undefined);
+  active.state = "paid";
+  assert.equal(sweep(later, 299), false);
+  assert.equal(sweep(later, 300), true);
+  assert.equal(later.state, "repairLate");
+  assert.throws(() => change(later, p, { action: "extend" }, all, () => true, 300), { status: 409 });
+  active.state = "delivered";
+  change(later, p, { action: "extend" }, all, () => true, 300);
+  assert.equal(later.state, "repair");
+  assert.equal(later.repairDeadline, 300 + day);
+});
+
+test("Unpaid requests can be cancelled before and after revision", () => {
+  for (const state of ["pending", "revise"]) {
+    const o = create(p.id, { source, question });
+    o.state = state;
+    change(o, p, { action: "cancel" }, [o], () => true, 100);
+    assert.equal(o.state, "cancelled");
+    assert.equal(o.source, undefined);
+    assert.equal(o.refunded, undefined);
+  }
 });

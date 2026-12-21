@@ -43,3 +43,13 @@ test("Read receipts discard private reasons and remove only legacy order entries
   assert.equal(storage[legacy], undefined);
   assert.equal(storage.other, "keep");
 });
+
+test("The feedback form appears only after match five and disappears after submission", () => {
+  const order = { id: "order", state: "delivered", question: "Test", created: 1, matches: 4 };
+  const card = () => render(order, "card(order)");
+  assert.doesNotMatch(card(), /data-action="feedback"/);
+  order.matches = 5;
+  assert.match(card(), /data-action="feedback"/);
+  order.feedback = { count: 3, answer: "a", example: "b" };
+  assert.doesNotMatch(card(), /data-action="feedback"/);
+});
